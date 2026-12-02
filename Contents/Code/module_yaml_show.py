@@ -291,7 +291,7 @@ class ModuleYamlShow(ModuleYamlBase):
             ktv_had_art = KTV_SHOW_HAS_ART.pop(media.id, True)
             if not is_primary and not ktv_had_art and not self.get_media_list(data, 'art') and yaml_episode_thumbs:
                 try:
-                    _s, _e, fallback_url, fallback_preview = max(yaml_episode_thumbs, key=lambda x: (x[0], x[1]))
+                    s_key, e_key, fallback_url, fallback_preview = max(yaml_episode_thumbs, key=lambda x: (x[0], x[1]))
                     self.set_http_data(fallback_url, metadata.art, set(), preview=fallback_preview)
                     Log.Debug("[%s] yaml landscape fallback from episode thumb: %s", media.id, fallback_url)
                 except Exception:
