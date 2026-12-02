@@ -7,6 +7,23 @@ parallelize = parallelize # Framework.api.threadkit._parallelize_decorator
 
 # 2026-12-02 ggulamtggul: media.id -> KTV 갱신 끝에 쇼 배경(landscape)이 있었는지. 뒤이은 YAML 단계가 읽고 지운다
 KTV_SHOW_HAS_ART = {}
+
+# 2026-12-02 ggulamtggul: 시즌 1과 연도형(4자리 이상) 시즌만 있으면 다시즌으로 보지 않는다.
+# 회차 번호 없이 날짜만 있는 파일은 스캐너가 '2026' 같은 연도 시즌으로 넣는데, 이것 때문에
+# 다시즌으로 판정되면 시즌 1이 Daum 시리즈 목록의 1번(원조 시리즈)으로 매칭된다. (예: 대탈출 도시괴담 → 대탈출 2018)
+def is_multi_season(season_keys):
+    indexes = []
+    for key in season_keys or ():
+        try:
+            indexes.append(int(key))
+        except Exception:
+            pass
+    # 2~999 일반 시즌, 6자리 이상(YYYYSS)은 기존 판정 그대로
+    if any(1 < idx < 1000 or idx > 99999 for idx in indexes):
+        return True
+    has_year_season = any(999 < idx < 100000 for idx in indexes)
+    return has_year_season and 1 not in indexes
+
 task = task # Framework.api.threadkit._task_decorator
 Log = Log # type: Framework.api.logkit.LogKit
 Regex = Regex # type: Framework.api.utilkit.RegexKit
@@ -103,13 +120,7 @@ class ModuleKtv(AgentBase):
                 data = search_data['daum']
                 has_multiple_seasons = False
                 if getattr(media, 'seasons', None) and len(media.seasons) > 1:
-                    for media_season_index in media.seasons:
-                        try:
-                            if int(media_season_index) > 1:# and int(media_season_index) < 1900:
-                                has_multiple_seasons = True
-                                break
-                        except Exception:
-                            pass
+                    has_multiple_seasons = is_multi_season(media.seasons.keys())
 
                 # 미디어도 시즌, 메타도 시즌
                 if has_multiple_seasons and len(data['series']) > 1:
@@ -455,13 +466,7 @@ class ModuleKtv(AgentBase):
         # 시즌이 2개 이상이고 시즌 번호가 1, 0만 있는지 검사
         has_multiple_seasons = False
         if getattr(media, 'seasons', None) and len(media.seasons) > 1:
-            for index_ in media.seasons:
-                try:
-                    if int(index_) > 1:
-                        has_multiple_seasons = True
-                        break
-                except Exception:
-                    pass
+            has_multiple_seasons = is_multi_season(media.seasons.keys())
 
         search_key = u'search|%s' % media.title
         search_data = None
