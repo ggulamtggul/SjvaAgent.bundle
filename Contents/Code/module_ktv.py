@@ -371,10 +371,14 @@ class ModuleKtv(AgentBase):
                     info_json[code] = daum_episode_info
             return daum_episode_info
 
+        chosen_thumbs = []
+
         def set_episode_thumb(thumb_url, episode, valid_thumb_names, preview=None):
             if not thumb_url or thumb_url in valid_thumb_names:
                 return
             self.set_http_data(thumb_url, episode.thumbs, valid_thumb_names, preview=preview)
+            if thumb_url in valid_thumb_names:
+                chosen_thumbs.append((thumb_url, preview))
 
         valid_thumb_names = set()
         daum_episode_info = None
@@ -440,6 +444,9 @@ class ModuleKtv(AgentBase):
                     episode.extras.add(self.extra_map[item['content_type'].lower()](url=url, title=self.change_html(item['title']), originally_available_at=Datetime.ParseDate(item['premiered']).date(), thumb=item['thumb']))
                 except Exception:
                     Log.Exception('')
+
+        # 2026-12-02 ggulamtggul: 실제로 넣은 첫 썸네일(점수 최고)을 돌려준다 - 쇼 배경 대체용
+        return chosen_thumbs[0] if chosen_thumbs else None
 
     def update(self, metadata, media, lang):
         # 시즌이 2개 이상이고 시즌 번호가 1, 0만 있는지 검사
@@ -533,6 +540,9 @@ class ModuleKtv(AgentBase):
             Log.Exception("기본 정보 업데이트 실패")
 
         series_data = ((search_data or {}).get('daum') or {}).get('series') or ()
+
+        # 2026-12-02 ggulamtggul: (시즌, 회차, (썸네일 url, preview)) - 가로형 이미지가 없을 때 쇼 배경 대체용
+        episode_thumbs = []
 
         @parallelize
         def UpdateSeasons():
@@ -660,13 +670,15 @@ class ModuleKtv(AgentBase):
                             media_episode = media_episodes[media_episode_index]
                             metadata_episode = metadata_episodes[media_episode_index]
                             @task
-                            def UpdateEpisode(media_episode=media_episode, metadata_episode=metadata_episode, media_episode_index=media_episode_index, media=media, meta_info_episodes=meta_info_episodes, info_json=info_json, is_write_json=is_write_json, meta_code=meta_info.get('code') or metadata.id, meta_info_episodes_by_date=meta_info_episodes_by_date):
+                            def UpdateEpisode(media_episode=media_episode, metadata_episode=metadata_episode, media_episode_index=media_episode_index, media=media, meta_info_episodes=meta_info_episodes, info_json=info_json, is_write_json=is_write_json, meta_code=meta_info.get('code') or metadata.id, meta_info_episodes_by_date=meta_info_episodes_by_date, season_index=media_season_index):
                                 originally_available_at = metadata_episode.originally_available_at or ''
                                 # 에피소드 정보 초기화
                                 self.reset_episode_metadata(metadata_episode)
                                 meta_info_episode = meta_info_episodes.get(media_episode_index) or {}
                                 if meta_info_episode and media_episode_index.isdigit():
-                                    self.update_episode(meta_info_episode, metadata_episode, info_json, is_write_json, meta_code)
+                                    used_thumb = self.update_episode(meta_info_episode, metadata_episode, info_json, is_write_json, meta_code)
+                                    if used_thumb:
+                                        episode_thumbs.append((get_sort_key(season_index), get_sort_key(media_episode_index), used_thumb))
                                 else:
                                     # 에피 번호로 검색이 안 되면 날짜로 매칭 시도
                                     path_date = ""
@@ -695,7 +707,9 @@ class ModuleKtv(AgentBase):
                                             if media_premiered in meta_info_episodes_by_date:
                                                 epi_index, epi_value = meta_info_episodes_by_date[media_premiered]
                                                 Log.Debug("[%s] '%s' match with '%s'", media.id, media_premiered, epi_index)
-                                                self.update_episode(epi_value, metadata_episode, info_json, is_write_json, meta_code, frequency=epi_index)
+                                                used_thumb = self.update_episode(epi_value, metadata_episode, info_json, is_write_json, meta_code, frequency=epi_index)
+                                                if used_thumb:
+                                                    episode_thumbs.append((get_sort_key(season_index), get_sort_key(media_episode_index), used_thumb))
                                                 break
                                     else:
                                         Log.Debug("[%s] No episode info. found: %s", media.id, media_episode_index)
@@ -746,6 +760,16 @@ class ModuleKtv(AgentBase):
                             Log.Exception(str(e))
                 except Exception:
                     Log.Exception("[%s] 시즌 업데이트 실패: %s", media.id, media_season_index)
+
+        # 2026-12-02 ggulamtggul: 원격 메타에 가로형(landscape) 이미지가 없으면
+        # 가장 최근 회차의 장면을 쇼 배경으로 쓴다 (Infuse 등 이어보기 칸이 배경을 씀)
+        if not data_urls['landscape'] and episode_thumbs:
+            try:
+                fallback_url, fallback_preview = max(episode_thumbs, key=lambda x: (x[0], x[1]))[2]
+                self.set_http_data(fallback_url, metadata.art, data_urls['landscape'], preview=fallback_preview)
+                Log.Debug("[%s] landscape fallback from episode thumb: %s", media.id, fallback_url)
+            except Exception:
+                Log.Exception("[%s] landscape fallback failed", media.id)
 
         """
         2026-03-12 halfaider
