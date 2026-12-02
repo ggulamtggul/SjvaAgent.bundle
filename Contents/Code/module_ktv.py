@@ -18,10 +18,14 @@ def is_multi_season(season_keys):
             indexes.append(int(key))
         except Exception:
             pass
+    # Plex 플러그인 환경에는 any()가 없다 - 반복문으로 판정
     # 2~999 일반 시즌, 6자리 이상(YYYYSS)은 기존 판정 그대로
-    if any(1 < idx < 1000 or idx > 99999 for idx in indexes):
-        return True
-    has_year_season = any(999 < idx < 100000 for idx in indexes)
+    has_year_season = False
+    for idx in indexes:
+        if 1 < idx < 1000 or idx > 99999:
+            return True
+        if 999 < idx < 100000:
+            has_year_season = True
     return has_year_season and 1 not in indexes
 
 task = task # Framework.api.threadkit._task_decorator
