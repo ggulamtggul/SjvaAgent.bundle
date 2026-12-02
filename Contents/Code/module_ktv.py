@@ -4,6 +4,9 @@ from .agent_base import AgentBase, PutRequest, get_sort_key
 
 Core = Core # Framework.core.FrameworkCore
 parallelize = parallelize # Framework.api.threadkit._parallelize_decorator
+
+# 2026-12-02 ggulamtggul: media.id -> KTV 갱신 끝에 쇼 배경(landscape)이 있었는지. 뒤이은 YAML 단계가 읽고 지운다
+KTV_SHOW_HAS_ART = {}
 task = task # Framework.api.threadkit._task_decorator
 Log = Log # type: Framework.api.logkit.LogKit
 Regex = Regex # type: Framework.api.utilkit.RegexKit
@@ -770,6 +773,7 @@ class ModuleKtv(AgentBase):
                 Log.Debug("[%s] landscape fallback from episode thumb: %s", media.id, fallback_url)
             except Exception:
                 Log.Exception("[%s] landscape fallback failed", media.id)
+        KTV_SHOW_HAS_ART[media.id] = bool(data_urls['landscape'])
 
         """
         2026-03-12 halfaider
