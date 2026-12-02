@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os, unicodedata, time, urllib2, re
-from .agent_base import PutRequest
+from .agent_base import PutRequest, get_sort_key
+from .module_ktv import KTV_SHOW_HAS_ART
 from .module_yaml_base import ModuleYamlBase
 
 Log = Log # type: Framework.api.logkit.LogKit
@@ -168,6 +169,9 @@ class ModuleYamlShow(ModuleYamlBase):
             index_list = [index for index in media.seasons]
             index_list = sorted(index_list)
 
+            # 2026-12-02 ggulamtggul: (시즌, 회차, url, preview) - 쇼 배경 대체용
+            yaml_episode_thumbs = []
+
             @parallelize
             def UpdateSeasons():
                 for media_season_index in index_list:
@@ -272,6 +276,26 @@ class ModuleYamlShow(ModuleYamlBase):
                             self.set_data_person(metadata_episode, data, 'directors', is_primary)
                             self.set_data_extras(metadata_episode, data_episode, 'extras', is_primary)
                             self.set_data_media(metadata_episode, data_episode, 'thumbs', is_primary)
+                            try:
+                                thumbs = self.get_media_list(data_episode, 'thumbs')
+                                if thumbs:
+                                    url = thumbs[0].get('url') or thumbs[0].get('thumb')
+                                    if url and not url.startswith('http'):
+                                        url = Prefs['server'].rstrip('/') + '/' + url.lstrip('/')
+                                    if url:
+                                        yaml_episode_thumbs.append((get_sort_key(media_season_index), get_sort_key(media_episode_index), url, thumbs[0].get('thumb')))
+                            except Exception:
+                                Log.Exception('')
+
+            # 2026-12-02 ggulamtggul: KTV도 YAML도 쇼 배경을 주지 않았으면 가장 최근 회차 장면을 배경으로
+            ktv_had_art = KTV_SHOW_HAS_ART.pop(media.id, True)
+            if not is_primary and not ktv_had_art and not self.get_media_list(data, 'art') and yaml_episode_thumbs:
+                try:
+                    _s, _e, fallback_url, fallback_preview = max(yaml_episode_thumbs, key=lambda x: (x[0], x[1]))
+                    self.set_http_data(fallback_url, metadata.art, set(), preview=fallback_preview)
+                    Log.Debug("[%s] yaml landscape fallback from episode thumb: %s", media.id, fallback_url)
+                except Exception:
+                    Log.Exception("[%s] yaml landscape fallback failed", media.id)
         except Exception as e:
             Log.Exception('')
 
