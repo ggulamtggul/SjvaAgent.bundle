@@ -137,7 +137,19 @@ class ModuleJavCensoredBase(AgentBase):
             elif metadata.id.startswith(('C', 'CD', 'CB', 'CT', 'CM', 'CJ')):
                 target_module = 'jav_censored'
 
-            data = self.send_info(target_module, metadata.id)
+            info_options = {}
+            if target_module == 'western':
+                media_paths = []
+                try:
+                    for part in media.all_parts():
+                        path = part.file
+                        if path and path.strip() and path not in media_paths:
+                            media_paths.append(path)
+                except Exception as e:
+                    Log.Exception("Western media parts: %s" % str(e))
+                if media_paths:
+                    info_options['media_paths'] = media_paths
+            data = self.send_info(target_module, metadata.id, **info_options)
             if data is not None and self.is_write_json(media):
                 self.save_info(media, data)
 
@@ -182,20 +194,28 @@ class ModuleJavCensoredBase(AgentBase):
 
         ProxyClass = Proxy.Preview
         landscape = None
+        valid_poster_keys = set()
+        valid_art_keys = set()
         if 'thumb' in data and data['thumb'] is not None:
             for item in data['thumb']:
                 if item['aspect'] == 'poster':
+                    valid_poster_keys.add(item['value'])
                     try: metadata.posters[item['value']] = ProxyClass(HTTP.Request(item['value']).content, sort_order=10)
                     except Exception: pass
                 if item['aspect'] == 'landscape':
                     landscape = item['value']
+                    valid_art_keys.add(landscape)
                     try: metadata.art[item['value']] = ProxyClass(HTTP.Request(item['value']).content, sort_order=10)
                     except Exception: pass
 
         if 'fanart' in data and data['fanart'] is not None:
             for item in data['fanart']:
+                valid_art_keys.add(item)
                 try: metadata.art[item] = ProxyClass(HTTP.Request(item).content)
                 except Exception: pass
+
+        metadata.posters.validate_keys(valid_poster_keys)
+        metadata.art.validate_keys(valid_art_keys)
 
         if 'genre' in data and data['genre'] is not None:
             metadata.genres.clear()
